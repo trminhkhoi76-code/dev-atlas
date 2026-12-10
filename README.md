@@ -1,10 +1,10 @@
 # DevAtlas
 
-A modular engineering workspace, independent of the existing Capture Service (GCE / Playwright).
+A modular engineering workspace. The Website Capture module submits jobs to the Capture Service on GCE and retrieves PNG results from private S3.
 
 ## Foundation scope
 
-Java 21 + Spring Boot 4.2, React + TypeScript + Vite, a neutral replaceable frontend shell, a read-only module registry, health endpoints, contract documentation, local Docker Compose and CI. No final UI, no AWS/AI calls, no authentication or persistent job store yet. Local development only; do not expose this build to the public internet.
+Java 21, Spring Boot and React power the module registry, health endpoint and optional Website Capture. The EC2 pilot binds to localhost so operators can access it through AWS Systems Manager port forwarding.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ mvn spring-boot:run
 Terminal 2:
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -31,16 +31,22 @@ Alternatively run `docker compose up --build` and open http://localhost:8080. Th
 
 ```bash
 (cd backend && mvn -B verify)
-(cd frontend && npm install && npm run build)
+(cd frontend && npm ci && npm run build)
 ```
 
-The first npm installation generates a lockfile; review and commit it before using npm ci in a release pipeline. Docker images use version-family tags; pin digests for release builds.
+The frontend lockfile pins the dependency tree. Docker images use version-family tags. Pin image digests for release builds.
+
+## EC2 capture deployment
+
+Build the frontend and include its dist directory in the Spring Boot JAR under BOOT-INF/classes/static. Upload the JAR to the private artifact bucket as releases/devatlas/<sha256>.jar and run [the EC2 installer](deploy/install-ec2-jar.sh) through Systems Manager. The installer verifies the artifact digest, enables the systemd service and checks its health endpoint.
+
+The instance profile grants SQS SendMessage and S3 access scoped to the captures and release prefixes. Set the same allowed origins in DevAtlas and both Capture Service processes. The console uses POST /api/v1/captures to enqueue a job and GET /api/v1/captures/<jobId>/image to retrieve the PNG. An empty response means the artifact is still pending.
 
 ## Boundaries
 
 - `platform`: module catalog and platform endpoints.
 - `jobs`: planned durable workflow/job lifecycle.
-- `capture`: planned SQS/S3 adapter; never run Chromium here.
+- `capture` sends jobs to SQS and reads artifacts from S3. Chromium runs on the Capture VM.
 - `review`: planned evidence-only AI review worker and report schema.
 - `frontend`: presentation independent of backend integrations.
 - `contracts`: cross-service message contract.
@@ -48,4 +54,4 @@ The first npm installation generates a lockfile; review and commit it before usi
 
 See [architecture](docs/architecture.md), [capture contract](contracts/capture-job.md), [agent rules](docs/agent-review.md), and [UI brief](docs/ui-redesign.md).
 
-No cloud provisioning or credential configuration is necessary for this foundation. Deployment target to be decided separately (EC2 initially or ECS Fargate). Do not copy credentials into Git or browser bundles.
+Local mode leaves capture disabled. In AWS it uses the EC2 instance role.

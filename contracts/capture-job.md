@@ -21,4 +21,4 @@ Result key: captures/{jobId}-{hex SHA-256 of UTF-8 JSON.stringify([jobId, normal
 
 Existing worker deletes messages after conditional S3 PUT succeeds or an existing object is reported. Object presence does not prove acknowledgement, processing state, or report quality. Absence does not distinguish queued, processing, retry, DLQ or expiration. SQS and S3 regions are independently configurable. Future event pipeline must account for same-region S3 notification destinations.
 
-No implementation of live SQS or S3 calls in foundation.
+The EC2 pilot generates UUIDs, publishes the worker's five fields and uses the job ID prefix to locate and validate a single PNG in the private bucket.

@@ -11,3 +11,6 @@ h2 { margin-top: 2rem; }
 button { font: inherit; padding: 6px 16px; cursor: pointer; }
 button:focus-visible { outline: 2px solid #2458a8; outline-offset: 3px; }
 footer { margin-top: 2rem; font-size: .875rem; }
+.capture-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.capture-controls input { flex: 1 1 250px; font: inherit; padding: 6px 10px; }
+.capture-image { display: block; width: 100%; height: auto; border: 1px solid #ddd; }

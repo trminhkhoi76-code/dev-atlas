@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getModules, type ModuleDescriptor } from '../core/api/modules';
 
 export function App() {
@@ -15,7 +15,8 @@ export function App() {
   }, [attempt]);
 
   return <main className="workspace">
-    <header><p className="eyebrow">Platform foundation</p><h1>DevAtlas</h1><p>Engineering tools in one workspace.</p></header>
+    <header><h1>DevAtlas</h1><p>Engineering tools in one workspace.</p></header>
+    {modules.some(module => module.id === 'capture' && module.availability === 'AVAILABLE') && <CaptureForm />}
     <section aria-labelledby="modules-heading">
       <h2 id="modules-heading">Modules</h2>
       {state === 'loading' && <p role="status">Loading module registry…</p>}
@@ -24,6 +25,77 @@ export function App() {
         {modules.map(module => <li key={module.id}><h3>{module.name}</h3><p>{module.description}</p><small>{module.availability === 'PLANNED' ? 'Planned' : 'Available'}</small></li>)}
       </ul>)}
     </section>
-    <footer>Local foundation build · Visual design pending · No live integrations.</footer>
   </main>;
+}
+
+function CaptureForm() {
+  const [url, setUrl] = useState('https://example.com/');
+  const [image, setImage] = useState('');
+  const [status, setStatus] = useState('');
+  const [running, setRunning] = useState(false);
+  const currentRequest = useRef<AbortController | null>(null);
+  const imageUrl = useRef('');
+
+  useEffect(() => () => {
+    currentRequest.current?.abort();
+    URL.revokeObjectURL(imageUrl.current);
+  }, []);
+
+  async function capture(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    currentRequest.current?.abort();
+    const controller = new AbortController();
+    currentRequest.current = controller;
+    const { signal } = controller;
+    URL.revokeObjectURL(imageUrl.current);
+    imageUrl.current = '';
+    setImage('');
+    setRunning(true);
+    setStatus('Submitting screenshot job…');
+    try {
+      const response = await fetch('/api/v1/captures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+        signal,
+      });
+      if (response.status === 400) throw new Error('Enter an HTTPS URL on an approved origin.');
+      if (response.status !== 202) throw new Error('Could not submit the screenshot job.');
+      const { jobId } = await response.json() as { jobId: string };
+      const imagePath = '/api/v1/captures/' + encodeURIComponent(jobId) + '/image';
+      setStatus('Waiting for the screenshot…');
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline && !signal.aborted) {
+        const result = await fetch(imagePath, { method: 'GET', cache: 'no-store', signal });
+        if (result.status === 200) {
+          const png = await result.blob();
+          if (signal.aborted) return;
+          imageUrl.current = URL.createObjectURL(png);
+          setImage(imageUrl.current);
+          setStatus('Screenshot ready.');
+          return;
+        }
+        if (result.status !== 204) throw new Error('Could not retrieve the screenshot.');
+        await new Promise(resolve => setTimeout(resolve, 3500));
+      }
+      if (!signal.aborted) setStatus('The screenshot did not arrive within two minutes.');
+    } catch (error) {
+      if (!signal.aborted) setStatus(error instanceof Error ? error.message : 'Capture failed.');
+    } finally {
+      if (!signal.aborted) setRunning(false);
+    }
+  }
+
+  return <section aria-labelledby="capture-heading">
+    <h2 id="capture-heading">Website Capture</h2>
+    <form onSubmit={capture}>
+      <label htmlFor="capture-url">Website URL</label>
+      <div className="capture-controls">
+        <input id="capture-url" type="url" required value={url} onChange={event => setUrl(event.target.value)} />
+        <button disabled={running} type="submit">Capture screenshot</button>
+      </div>
+    </form>
+    {status && <p role="status">{status}</p>}
+    {image && <img className="capture-image" src={image} alt="Captured website viewport" />}
+  </section>;
 }
