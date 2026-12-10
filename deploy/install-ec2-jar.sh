@@ -75,8 +75,8 @@ EOF
 systemctl daemon-reload
 systemctl enable devatlas
 systemctl restart devatlas
-for attempt in {1..30}; do
-  if curl -fsS http://127.0.0.1:8080/actuator/health; then
+for attempt in {1..90}; do
+  if curl --fail --silent --max-time 3 http://127.0.0.1:8080/actuator/health; then
     exit 0
   fi
   sleep 2
