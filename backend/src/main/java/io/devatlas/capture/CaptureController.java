@@ -1,5 +1,7 @@
 package io.devatlas.capture;
 
+import io.devatlas.review.WebsiteReviewService;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;
@@ -8,6 +10,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import jakarta.annotation.PreDestroy;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
@@ -40,10 +44,11 @@ final class CaptureController {
     private final JsonMapper json;
     private final String queueUrl;
     private final String bucket;
+    private final ObjectProvider<WebsiteReviewService> reviews;
     private final Set<String> allowedOrigins;
     private final boolean publicWeb;
 
-    CaptureController(JsonMapper json,
+    CaptureController(JsonMapper json, ObjectProvider<WebsiteReviewService> reviews,
                       @Value("${CAPTURE_QUEUE_URL}") String queueUrl,
                       @Value("${CAPTURE_BUCKET}") String bucket,
                       @Value("${CAPTURE_QUEUE_REGION}") String queueRegion,
@@ -51,6 +56,7 @@ final class CaptureController {
                       @Value("${CAPTURE_ALLOWED_ORIGINS:}") String origins,
                       @Value("${CAPTURE_PUBLIC_WEB:false}") boolean publicWeb) {
         this.json = json;
+        this.reviews = reviews;
         this.queueUrl = queueUrl;
         this.bucket = bucket;
         this.publicWeb = publicWeb;
@@ -63,6 +69,41 @@ final class CaptureController {
             .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(8))).build();
         this.s3 = S3Client.builder().region(Region.of(s3Region))
             .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(12))).build();
+    }
+
+    @PostMapping(path = "/{jobId}/review", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<WebsiteReviewService.Report> review(@PathVariable UUID jobId) {
+        var report = reviewService().review(jobId, () -> {
+            var screenshot = image(jobId);
+            if (screenshot.getStatusCode() != HttpStatus.OK || screenshot.getBody() == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A completed screenshot is required.");
+            }
+            return screenshot.getBody();
+        });
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(report);
+    }
+
+    @PostMapping(path = "/{jobId}/review/follow-up", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<WebsiteReviewService.Answer> followUp(@PathVariable UUID jobId, HttpServletRequest request) throws IOException {
+        var service = reviewService();
+        byte[] input = request.getInputStream().readNBytes(4097);
+        if (input.length > 4096) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Question exceeds the request limit.");
+        }
+        ReviewQuestion question;
+        try {
+            question = json.readValue(input, ReviewQuestion.class);
+        } catch (tools.jackson.core.JacksonException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a question.");
+        }
+        var answer = service.followUp(jobId, question == null ? null : question.question());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(answer);
+    }
+
+    private WebsiteReviewService reviewService() {
+        var service = reviews.getIfAvailable();
+        if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI review is disabled.");
+        return service;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -163,5 +204,6 @@ final class CaptureController {
 
     record CaptureRequest(String url) {}
     record CaptureAccepted(UUID jobId) {}
+    private record ReviewQuestion(String question) {}
     private record CaptureJob(String jobId, String url, int width, int height, int deviceScaleFactor) {}
 }
