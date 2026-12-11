@@ -4,7 +4,7 @@ A modular engineering workspace, independent of the existing Capture Service (GC
 
 ## Foundation scope
 
-Java 21 + Spring Boot 4.2, React + TypeScript + Vite, a neutral replaceable frontend shell, a read-only module registry, health endpoints, contract documentation, local Docker Compose and CI. No final UI, no AWS/AI calls, no authentication or persistent job store yet. Local development only; do not expose this build to the public internet.
+Java 21 + Spring Boot 4.2, React + TypeScript + Vite, the Nexoridge workspace UI, a read-only module registry, health endpoints, contract documentation, local Docker Compose and CI. Live read-only module registry, illustrative screenshot demo, no AWS/AI calls, no authentication or persistent job store yet. The temporary HTTP dev preview must not accept credentials or sensitive inputs; keep access restricted.
 
 ## Quick start
 
@@ -48,4 +48,4 @@ The first npm installation generates a lockfile; review and commit it before usi
 
 See [architecture](docs/architecture.md), [capture contract](contracts/capture-job.md), [agent rules](docs/agent-review.md), and [UI brief](docs/ui-redesign.md).
 
-No cloud provisioning or credential configuration is necessary for this foundation. Deployment target to be decided separately (EC2 initially or ECS Fargate). Do not copy credentials into Git or browser bundles.
+No cloud provisioning or credential configuration is necessary for this foundation. The existing EC2 console and ALB can serve UI and API from the same container; see [deployment notes](docs/ui-integration.md). Do not copy credentials into Git or browser bundles.
