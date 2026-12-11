@@ -1,7 +1,3 @@
-# UI design brief — deferred
+# UI integration
 
-The current frontend is deliberately a minimal accessible shell and not a proposed final visual design. Do not inherit the previous dashboard mockup as the design system.
-
-Design a flexible workspace for many independent developer tools. First workflow: enter URL, choose viewport, submit capture, view PNG, optionally request AI review; include empty, loading, waiting, error and completed states. Separate navigation from module-specific layouts; job center and artifact history should be reusable. Avoid excessive dashboard metrics and decorative cards. Provide keyboard access, responsive layouts, readable density, and clear data provenance.
-
-Next PR: propose multiple distinct design directions, review with product owner, choose tokens/components/layout, then implement. Keep backend contract and module boundaries independent of that choice.
+The Nexoridge UI from dev-atlas-ui (commit 655ab497398259ce8b5b1a01d813682c6ab253bd) is now ported into the React/Vite console, preserving brand tokens, responsive workspace, floating bottom dock, fade and paired illustrative visual annotations. The UI consumes the existing relative /api/v1/modules endpoint for the live read-only registry. Design views are not equivalent to backend execution capabilities. No job submission or live capture/review is enabled. See [integration and deployment](ui-integration.md).

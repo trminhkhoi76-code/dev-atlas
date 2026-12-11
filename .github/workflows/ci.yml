@@ -45,4 +45,14 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8080/actuator/health | grep -q UP
           curl -fsS http://127.0.0.1:8080/api/v1/modules | grep -q website-review
-          curl -fsS http://127.0.0.1:8080/ | grep -q DevAtlas
+          curl -fsS http://127.0.0.1:8080/ -o /tmp/console.html
+          grep -q 'Nexoridge — DevAtlas' /tmp/console.html
+          curl -fsS http://127.0.0.1:8080/assets/brand/mark.svg | grep -q '<svg'
+          js=$(grep -oE '/assets/[^"]+\.js' /tmp/console.html | head -n1)
+          css=$(grep -oE '/assets/[^"]+\.css' /tmp/console.html | head -n1)
+          test -n "$js" && test -n "$css"
+          curl -fsS "http://127.0.0.1:8080$js" -o /tmp/console.js
+          grep -q '/api/v1/modules' /tmp/console.js
+          grep -q 'Illustrative capture' /tmp/console.js
+          curl -fsS "http://127.0.0.1:8080$css" -o /tmp/console.css
+          grep -q 'bottom-fade-mask' /tmp/console.css
