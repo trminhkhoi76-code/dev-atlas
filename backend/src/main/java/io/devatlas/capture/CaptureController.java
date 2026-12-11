@@ -109,14 +109,19 @@ final class CaptureController {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid screenshot artifact.");
             }
             String key = result.key();
-            byte[] png = s3.getObjectAsBytes(get -> get.bucket(bucket).key(key)).asByteArray();
+            var object = s3.getObjectAsBytes(get -> get.bucket(bucket).key(key));
+            byte[] png = object.asByteArray();
             if (png.length < PNG_SIGNATURE.length || png.length > MAX_PNG_BYTES
                 || !Arrays.equals(png, 0, PNG_SIGNATURE.length, PNG_SIGNATURE, 0, PNG_SIGNATURE.length)) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid screenshot artifact.");
             }
-            return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).cacheControl(CacheControl.noStore())
-                .header("X-Content-Type-Options", "nosniff")
-                .body(png);
+            var imageResponse = ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff");
+            String videoStatus = object.response().metadata().get("video-status");
+            if ("ready".equals(videoStatus) || "timeout".equals(videoStatus) || "no-video".equals(videoStatus)) {
+                imageResponse.header("X-Capture-Video-Status", videoStatus);
+            }
+            return imageResponse.body(png);
         } catch (SdkException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not read the screenshot.", exception);
         }

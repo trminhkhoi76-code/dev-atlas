@@ -79,7 +79,9 @@ function CaptureForm() {
           if (signal.aborted) return;
           imageUrl.current = URL.createObjectURL(png);
           setImage(imageUrl.current);
-          setStatus('Screenshot ready.');
+          setStatus(result.headers.get('X-Capture-Video-Status') === 'timeout'
+            ? 'Screenshot ready. A video frame did not load before the time limit.'
+            : 'Screenshot ready.');
           return;
         }
         if (result.status === 422) throw new Error('This page could not be captured. Check the URL or try another public website.');
