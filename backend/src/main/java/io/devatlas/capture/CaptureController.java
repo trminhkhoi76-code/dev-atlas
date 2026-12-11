@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,19 +41,22 @@ final class CaptureController {
     private final String queueUrl;
     private final String bucket;
     private final Set<String> allowedOrigins;
+    private final boolean publicWeb;
 
     CaptureController(JsonMapper json,
                       @Value("${CAPTURE_QUEUE_URL}") String queueUrl,
                       @Value("${CAPTURE_BUCKET}") String bucket,
                       @Value("${CAPTURE_QUEUE_REGION}") String queueRegion,
                       @Value("${CAPTURE_S3_REGION}") String s3Region,
-                      @Value("${CAPTURE_ALLOWED_ORIGINS}") String origins) {
+                      @Value("${CAPTURE_ALLOWED_ORIGINS:}") String origins,
+                      @Value("${CAPTURE_PUBLIC_WEB:false}") boolean publicWeb) {
         this.json = json;
         this.queueUrl = queueUrl;
         this.bucket = bucket;
+        this.publicWeb = publicWeb;
         this.allowedOrigins = Arrays.stream(origins.split(","))
             .map(String::strip).filter(origin -> !origin.isEmpty()).collect(Collectors.toUnmodifiableSet());
-        if (allowedOrigins.isEmpty()) {
+        if (!publicWeb && allowedOrigins.isEmpty()) {
             throw new IllegalArgumentException("CAPTURE_ALLOWED_ORIGINS must contain at least one HTTPS origin.");
         }
         this.sqs = SqsClient.builder().region(Region.of(queueRegion))
@@ -78,16 +82,34 @@ final class CaptureController {
     ResponseEntity<byte[]> image(@PathVariable UUID jobId) {
         String prefix = "captures/" + jobId + "-";
         try {
-            var found = s3.listObjectsV2(list -> list.bucket(bucket).prefix(prefix).maxKeys(2));
+            var found = s3.listObjectsV2(list -> list.bucket(bucket).prefix(prefix).maxKeys(3));
             if (found.contents().isEmpty()) return ResponseEntity.noContent().build();
-            if (Boolean.TRUE.equals(found.isTruncated()) || found.contents().size() != 1) {
+            if (Boolean.TRUE.equals(found.isTruncated()) || found.contents().size() > 2) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Multiple artifacts match this capture.");
             }
-            var result = found.contents().getFirst();
-            if (result.size() > MAX_PNG_BYTES || !result.key().substring(prefix.length()).matches("[0-9a-f]{64}\\.png")) {
+            S3Object result = null;
+            String digest = null;
+            for (S3Object artifact : found.contents()) {
+                String suffix = artifact.key().substring(prefix.length());
+                if (!suffix.matches("[0-9a-f]{64}\\.(png|failed)")) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid screenshot artifact.");
+                }
+                String artifactDigest = suffix.substring(0, 64);
+                if (digest != null && !digest.equals(artifactDigest)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Multiple artifacts match this capture.");
+                }
+                digest = artifactDigest;
+                if (suffix.endsWith(".png")) result = artifact;
+                else if (artifact.size() != 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid capture status artifact.");
+                }
+            }
+            if (result == null) return ResponseEntity.status(422).cacheControl(CacheControl.noStore()).build();
+            if (result.size() > MAX_PNG_BYTES) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid screenshot artifact.");
             }
-            byte[] png = s3.getObjectAsBytes(get -> get.bucket(bucket).key(result.key())).asByteArray();
+            String key = result.key();
+            byte[] png = s3.getObjectAsBytes(get -> get.bucket(bucket).key(key)).asByteArray();
             if (png.length < PNG_SIGNATURE.length || png.length > MAX_PNG_BYTES
                 || !Arrays.equals(png, 0, PNG_SIGNATURE.length, PNG_SIGNATURE, 0, PNG_SIGNATURE.length)) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid screenshot artifact.");
@@ -105,14 +127,26 @@ final class CaptureController {
             if (value == null || value.length() > 2048) throw new IllegalArgumentException();
             String url = value.strip();
             URI uri = URI.create(url);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
-                || (uri.getPort() != -1 && uri.getPort() != 443)
-                || !allowedOrigins.contains("https://" + uri.getHost().toLowerCase(Locale.ROOT))) {
+            boolean https = "https".equalsIgnoreCase(uri.getScheme());
+            boolean http = "http".equalsIgnoreCase(uri.getScheme());
+            if ((!https && !http) || uri.getHost() == null || uri.getUserInfo() != null
+                || (uri.getPort() != -1 && uri.getPort() != (https ? 443 : 80))) {
                 throw new IllegalArgumentException();
             }
-            return url;
+            String host = uri.getHost().toLowerCase(Locale.ROOT);
+            if (publicWeb) {
+                String dnsName = host.replaceFirst("\\.$", "");
+                if (!dnsName.matches("[a-z0-9-]+(?:\\.[a-z0-9-]+)+")
+                    || dnsName.matches(".*\\.(?:[0-9]+|0x[0-9a-f]*)$")
+                    || dnsName.matches(".*\\.(localhost|local|internal|home\\.arpa)$")) {
+                    throw new IllegalArgumentException();
+                }
+            } else if (!https || !allowedOrigins.contains("https://" + host)) {
+                throw new IllegalArgumentException();
+            }
+            return uri.toASCIIString();
         } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use an HTTPS URL on an approved origin.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a public website URL.");
         }
     }
 

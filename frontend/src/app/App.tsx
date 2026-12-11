@@ -29,7 +29,7 @@ export function App() {
 }
 
 function CaptureForm() {
-  const [url, setUrl] = useState('https://example.com/');
+  const [url, setUrl] = useState('');
   const [image, setImage] = useState('');
   const [status, setStatus] = useState('');
   const [running, setRunning] = useState(false);
@@ -51,19 +51,26 @@ function CaptureForm() {
     imageUrl.current = '';
     setImage('');
     setRunning(true);
-    setStatus('Submitting screenshot job…');
+    setStatus('Capturing website…');
     try {
+      const value = url.trim();
+      let website: URL;
+      try {
+        website = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'https://' + value);
+        if (!['http:', 'https:'].includes(website.protocol) || website.username || website.password) throw new Error();
+      } catch {
+        throw new Error('Enter a public website URL.');
+      }
       const response = await fetch('/api/v1/captures', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url: website.href }),
         signal,
       });
-      if (response.status === 400) throw new Error('Enter an HTTPS URL on an approved origin.');
+      if (response.status === 400) throw new Error('Enter a public website URL.');
       if (response.status !== 202) throw new Error('Could not submit the screenshot job.');
       const { jobId } = await response.json() as { jobId: string };
       const imagePath = '/api/v1/captures/' + encodeURIComponent(jobId) + '/image';
-      setStatus('Waiting for the screenshot…');
       const deadline = Date.now() + 120_000;
       while (Date.now() < deadline && !signal.aborted) {
         const result = await fetch(imagePath, { method: 'GET', cache: 'no-store', signal });
@@ -75,6 +82,7 @@ function CaptureForm() {
           setStatus('Screenshot ready.');
           return;
         }
+        if (result.status === 422) throw new Error('This page could not be captured. Check the URL or try another public website.');
         if (result.status !== 204) throw new Error('Could not retrieve the screenshot.');
         await new Promise(resolve => setTimeout(resolve, 3500));
       }
@@ -91,11 +99,15 @@ function CaptureForm() {
     <form onSubmit={capture}>
       <label htmlFor="capture-url">Website URL</label>
       <div className="capture-controls">
-        <input id="capture-url" type="url" required value={url} onChange={event => setUrl(event.target.value)} />
+        <input id="capture-url" type="text" inputMode="url" autoComplete="url" required maxLength={2048}
+          placeholder="https://www.example.org" value={url} onChange={event => setUrl(event.target.value)} />
         <button disabled={running} type="submit">Capture screenshot</button>
       </div>
     </form>
     {status && <p role="status">{status}</p>}
-    {image && <img className="capture-image" src={image} alt="Captured website viewport" />}
+    {image && <>
+      <img className="capture-image" src={image} alt="Captured website viewport" />
+      <a href={image} download="screenshot.png">Download PNG</a>
+    </>}
   </section>;
 }

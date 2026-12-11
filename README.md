@@ -40,7 +40,7 @@ The frontend lockfile pins the dependency tree. Docker images use version-family
 
 Build the frontend and include its dist directory in the Spring Boot JAR under BOOT-INF/classes/static. Upload the JAR to the private artifact bucket as releases/devatlas/<sha256>.jar and run [the EC2 installer](deploy/install-ec2-jar.sh) through Systems Manager. The installer verifies the artifact digest, enables the systemd service and checks its health endpoint.
 
-The instance profile grants SQS SendMessage and S3 access scoped to the captures and release prefixes. Set the same allowed origins in DevAtlas and both Capture Service processes. The console uses POST /api/v1/captures to enqueue a job and GET /api/v1/captures/<jobId>/image to retrieve the PNG. An empty response means the artifact is still pending.
+The instance profile grants SQS SendMessage and S3 access scoped to the captures and release prefixes. Enable public capture by using `public-web` as the installer's last argument once the Capture VM runs the restricted egress proxy with public mode enabled. For origin-restricted deployments, pass the same HTTPS origin list configured in the Capture Service. The UI accepts a website URL and previews the PNG with a download link once the capture is ready.
 
 ## Boundaries
 

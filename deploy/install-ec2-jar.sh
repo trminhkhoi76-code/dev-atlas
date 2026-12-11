@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 6 ]]; then
-  echo "Usage: $0 REGION BUCKET RELEASE_KEY SHA256 QUEUE_URL CAPTURE_ORIGINS" >&2
+  echo "Usage: $0 REGION BUCKET RELEASE_KEY SHA256 QUEUE_URL {public-web|CAPTURE_ORIGINS}" >&2
   exit 2
 fi
 
@@ -18,7 +18,13 @@ origins=$6
 [[ $key =~ ^releases/devatlas/[a-f0-9]{64}\.jar$ && $key == "releases/devatlas/$checksum.jar" ]]
 [[ $checksum =~ ^[a-f0-9]{64}$ ]]
 [[ $queue =~ ^https://sqs\.[a-z0-9-]+\.amazonaws\.com/[0-9]{12}/[A-Za-z0-9_-]+$ ]]
-[[ $origins =~ ^https://[A-Za-z0-9.-]+(,https://[A-Za-z0-9.-]+)*$ ]]
+public_web=false
+if [[ $origins == public-web ]]; then
+  public_web=true
+  origins=''
+else
+  [[ $origins =~ ^https://[A-Za-z0-9.-]+(,https://[A-Za-z0-9.-]+)*$ ]]
+fi
 
 if ! rpm -q java-21-amazon-corretto-headless >/dev/null; then
   dnf install -y java-21-amazon-corretto-headless
@@ -46,6 +52,7 @@ CAPTURE_QUEUE_URL=$queue
 CAPTURE_BUCKET=$bucket
 CAPTURE_QUEUE_REGION=$region
 CAPTURE_S3_REGION=$region
+CAPTURE_PUBLIC_WEB=$public_web
 CAPTURE_ALLOWED_ORIGINS=$origins
 EOF
 
