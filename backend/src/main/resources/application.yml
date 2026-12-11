@@ -1,6 +1,13 @@
 spring:
   application:
     name: dev-atlas
+devatlas:
+  review:
+    enabled: ${DEVATLAS_REVIEW_ENABLED:false}
+    endpoint: ${DEVATLAS_REVIEW_ENDPOINT:}
+    model: ${DEVATLAS_REVIEW_MODEL:}
+    api-key: ${DEVATLAS_REVIEW_API_KEY:}
+    calls-per-hour: ${DEVATLAS_REVIEW_CALLS_PER_HOUR:10}
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${PORT:8080}

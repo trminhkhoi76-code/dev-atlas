@@ -51,6 +51,7 @@ export function App() {
   const nav=useRef<HTMLElement>(null);
   const scroll=useRef<HTMLDivElement>(null);
   const view=views.find(m=>m.id===active)!;
+  const captureAvailable=modules.some(module=>module.id==='capture'&&module.availability==='AVAILABLE');
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -88,12 +89,12 @@ export function App() {
         <div className="eyebrow">WORKSPACE / {view.label.toUpperCase()}</div>
         <h1>{view.title}</h1><p className="lede">{view.description}</p>
         {active==='overview'?<>
+          {captureAvailable&&<CaptureForm/>}
           <section aria-label="Workspace views"><div className="module-grid">{views.filter(m=>m.id!=='overview').map(m=><button key={m.id} type="button" className="module-card" onClick={()=>navigate(m.id)}><strong>{m.label}</strong><p>{m.description}</p><small>{m.id==='visual'?'Interactive demo':'Planned view'}</small></button>)}</div></section>
           <section className="section registry" aria-labelledby="registry-heading"><div className="section-head"><div><div className="eyebrow">PLATFORM / LIVE REGISTRY</div><h2 id="registry-heading">Console modules</h2></div><span className="pill">Read only</span></div>
             {state==='loading'&&<p role="status">Loading module registry…</p>}
             {state==='error'&&<div role="alert"><p>Unable to reach the platform API.</p><button type="button" className="retry" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>}
             {state==='ready'&&(modules.length===0?<p>No modules registered.</p>:<ul className="registry-list">{modules.map(m=><li key={m.id}><h3>{m.name}</h3><p>{m.description}</p><span className="pill">{m.availability==='PLANNED'?'Planned':'Available in registry'}</span></li>)}</ul>)}
-            <p className="muted">Registry availability does not enable execution. Capture, AI analysis and persistence are not connected in this build.</p>
           </section>
         </>:active==='visual'?<VisualCapture/>:<section className="section"><h2>Module foundation</h2><p className="muted">Reserved for future implementation. No live analysis is available for this view.</p></section>}
       </main>
@@ -101,8 +102,96 @@ export function App() {
     <div className="bottom-fade-mask" aria-hidden="true"/>
     <aside className="dock" aria-label="Workspace controls" ref={dock}>
       <nav aria-label="Modules" ref={nav}>{views.map(m=><button key={m.id} data-view={m.id} type="button" aria-current={active===m.id?'page':undefined} onClick={()=>navigate(m.id)}>{m.label}</button>)}</nav>
-      <form onSubmit={submit}><label className="sr-only" htmlFor="query">Analysis request</label><input id="query" placeholder="Enter a URL or ask about a project…" autoComplete="off" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" className="run">Analyze <span aria-hidden="true">↑</span></button></form>
-      <p role="status">{feedback}</p>
+      {captureAvailable?<a className="capture-workspace-link" href="/nexoridge/index.html">Open Capture workspace <span aria-hidden="true">↗</span></a>:<>
+        <form onSubmit={submit}><label className="sr-only" htmlFor="query">Analysis request</label><input id="query" placeholder="Enter a URL or ask about a project…" autoComplete="off" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" className="run">Analyze <span aria-hidden="true">↑</span></button></form>
+        <p role="status">{feedback}</p>
+      </>}
     </aside>
   </div>;
+}
+
+function CaptureForm() {
+  const [url, setUrl] = useState('');
+  const [image, setImage] = useState('');
+  const [status, setStatus] = useState('');
+  const [running, setRunning] = useState(false);
+  const currentRequest = useRef<AbortController | null>(null);
+  const imageUrl = useRef('');
+
+  useEffect(() => () => {
+    currentRequest.current?.abort();
+    URL.revokeObjectURL(imageUrl.current);
+  }, []);
+
+  async function capture(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    currentRequest.current?.abort();
+    const controller = new AbortController();
+    currentRequest.current = controller;
+    const { signal } = controller;
+    URL.revokeObjectURL(imageUrl.current);
+    imageUrl.current = '';
+    setImage('');
+    setRunning(true);
+    setStatus('Capturing website…');
+    try {
+      const value = url.trim();
+      let website: URL;
+      try {
+        website = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'https://' + value);
+        if (!['http:', 'https:'].includes(website.protocol) || website.username || website.password) throw new Error();
+      } catch {
+        throw new Error('Enter a public website URL.');
+      }
+      const response = await fetch('/api/v1/captures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: website.href }),
+        signal,
+      });
+      if (response.status === 400) throw new Error('Enter a public website URL.');
+      if (response.status !== 202) throw new Error('Could not submit the screenshot job.');
+      const { jobId } = await response.json() as { jobId: string };
+      const imagePath = '/api/v1/captures/' + encodeURIComponent(jobId) + '/image';
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline && !signal.aborted) {
+        const result = await fetch(imagePath, { method: 'GET', cache: 'no-store', signal });
+        if (result.status === 200) {
+          const png = await result.blob();
+          if (signal.aborted) return;
+          imageUrl.current = URL.createObjectURL(png);
+          setImage(imageUrl.current);
+          setStatus(result.headers.get('X-Capture-Video-Status') === 'timeout'
+            ? 'Screenshot ready. A video frame did not load before the time limit.'
+            : 'Screenshot ready.');
+          return;
+        }
+        if (result.status === 422) throw new Error('This page could not be captured. Check the URL or try another public website.');
+        if (result.status !== 204) throw new Error('Could not retrieve the screenshot.');
+        await new Promise(resolve => setTimeout(resolve, 3500));
+      }
+      if (!signal.aborted) setStatus('The screenshot did not arrive within two minutes.');
+    } catch (error) {
+      if (!signal.aborted) setStatus(error instanceof Error ? error.message : 'Capture failed.');
+    } finally {
+      if (!signal.aborted) setRunning(false);
+    }
+  }
+
+  return <section className="section" aria-labelledby="capture-heading">
+    <h2 id="capture-heading">Website Capture</h2>
+    <form onSubmit={capture}>
+      <label htmlFor="capture-url">Website URL</label>
+      <div className="capture-controls">
+        <input id="capture-url" type="text" inputMode="url" autoComplete="url" required maxLength={2048}
+          placeholder="https://www.example.org" value={url} onChange={event => setUrl(event.target.value)} />
+        <button disabled={running} type="submit">Capture screenshot</button>
+      </div>
+    </form>
+    {status && <p role="status">{status}</p>}
+    {image && <>
+      <img className="capture-image" src={image} alt="Full-page screenshot" />
+      <a href={image} download="screenshot.png">Download PNG</a>
+    </>}
+  </section>;
 }
